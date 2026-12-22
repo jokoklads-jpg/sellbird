@@ -69,6 +69,11 @@ secteur secteurs francais anglais pourquoi choisir avis prix service services
 _PARTICLES = frozenset("van von de der den del della di da la le du dos das st".split())
 # Dre: a woman doctor in Québec; Me: a lawyer or notary; M., Mme: Mr, Mrs.
 _HONORIFIC = re.compile(r"^(?:(?:dre?|mr|mrs|ms|miss|prof|rev|hon|mme|mlle|me)\.?|m\.)\s+", re.I)
+# German: "Herr", "Frau", "Prof. Dr. med. dent.", "Dipl.-Ing.", "Dipl.-Kfm.",
+# "M.Sc.", and the professional prefixes "RA", "RAin", "StB" (lawyer, tax adviser).
+_DE_HONORIFIC = re.compile(
+    r"^(?:(?:herrn?|frau|prof\.?|dr\.?(?:\s*(?:med|dent|vet|rer|nat|jur|phil|oec|pol|h\.\s?c|univ)\.?)*|"
+    r"dipl\.?\s*-?\s*[a-z]+\.?|[bm]\.\s?(?:sc|a|eng)\.?|ra|rain|stb|zahnarzt|zahnarztin|zahnärztin)\s+)+", re.I)
 # Credentials and suffixes that follow a name: "John Smith, DDS", "Calvin Marsh, Esq."
 _CREDENTIAL = (r"(?:dds|dmd|md|do|dvm|od|phd|jd|esq|cpa|pe|ra|rn|np|pa|mba|ms|ma|"
                r"facs|fagd|ccc-slp|jr|sr|ii|iii|iv)")
@@ -94,7 +99,7 @@ def split_person_name(text: str) -> tuple[str, str] | None:
     text = html_lib.unescape(text or "").replace("\xa0", " ")
     text = re.sub(r"\s+", " ", text).strip(" ,.-|–—")
     text = re.sub(r"(?i)^(?:meet|introducing)\s+", "", text)
-    text = _HONORIFIC.sub("", text)
+    text = _HONORIFIC.sub("", _DE_HONORIFIC.sub("", text))
     text = nfc(_CREDENTIAL_TAIL.sub("", text).strip(" ,"))
     tokens = text.split()
     if not 2 <= len(tokens) <= 5 or len(text) > 45:
@@ -145,7 +150,10 @@ _OWNER_FAMILY = ("owner", "co-owner", "founder", "co-founder", "cofounder", "pre
                  "proprietor", "managing partner", "founding partner", "managing member",
                  "owner/operator", "owner-operator",
                  "proprietaire", "coproprietaire", "co-proprietaire", "pdg", "p.-d.g.", "p.d.g.", "president-directeur general", "fondateur",
-                 "cofondateur", "co-fondateur", "directeur general", "associe")
+                 "cofondateur", "co-fondateur", "directeur general", "associe",
+                 # German: Inhaber, Geschäftsführer, Gründer, and the practice owners
+                 "inhaber", "praxisinhaber", "kanzleiinhaber", "betriebsinhaber", "firmeninhaber",
+                 "geschaftsfuhrer", "geschaftsfuhrender gesellschafter", "grunder", "mitgrunder")
 # Titles are compared accent-folded, lower-case and in the masculine form, so
 # "Présidente" satisfies "Président" and "directrice générale" satisfies
 # "Directeur général".
@@ -160,6 +168,10 @@ _FEMININE = {
     "administratrice": "administrateur", "superviseure": "superviseur", "chargee": "charge",
     "principale": "principal", "controleuse": "controleur", "mecanicienne": "mecanicien",
     "installatrice": "installateur", "repartitrice": "repartiteur", "proprietaires": "proprietaire",
+    "inhaberin": "inhaber", "praxisinhaberin": "praxisinhaber", "kanzleiinhaberin": "kanzleiinhaber",
+    "betriebsinhaberin": "betriebsinhaber", "firmeninhaberin": "firmeninhaber",
+    "geschaftsfuhrerin": "geschaftsfuhrer", "grunderin": "grunder", "mitgrunderin": "mitgrunder",
+    "geschaftsfuhrende": "geschaftsfuhrender", "gesellschafterin": "gesellschafter",
 }
 
 
@@ -184,13 +196,17 @@ _OWNER_TITLE = re.compile(
     # French: propriétaire, président(e), PDG / P.-D.G., fondateur/fondatrice,
     # directeur/directrice général(e) (the one who runs the business in Québec)
     r"co-?proprietaire|proprietaire|presidente?|pdg|p\.-?d\.g|co-?fondat(?:eur|rice)|"
-    r"fondat(?:eur|rice)|direct(?:eur|rice) generale?)\b", re.I)
+    r"fondat(?:eur|rice)|direct(?:eur|rice) generale?|"
+    # German (accents folded): Inhaber(in), Praxisinhaber(in), Inh., Geschäftsführer(in),
+    # Geschäftsführung, Gründer(in), geschäftsführende(r) Gesellschafter(in)
+    r"[a-z]*inhaber(?:in)?|inh\.|geschaftsfuhr(?:er|erin|ung)|(?:mit)?grunder(?:in)?|"
+    r"geschaftsfuhrender? gesellschafter(?:in)?)(?:\b|(?<=\.))", re.I)
 # Words that make an owner title about someone else ("Assistant to the CEO",
 # "Adjointe à la présidente") or a rank below it ("Vice President", "VP",
 # "Directeur général adjoint", "Sous-directeur").
 _SUBORDINATE = re.compile(r"\b(?:vice[- ]presidente?|vp|svp|evp|assistant(?: to)?|"
                           r"executive assistant|to the|deputy|associate|aide|"
-                          r"assistante?s?|adjointe?s?|sous-\w+)\b", re.I)
+                          r"assistante?s?|adjointe?s?|sous-\w+|stellvertret\w*|assistenz)\b", re.I)
 _PROFESSIONAL = re.compile(
     r"\b(?:dds|dmd|md|dvm|od|esq|cpa|attorney|lawyer|dentist|orthodontist|"
     r"periodontist|endodontist|doctor|dr|physician|veterinarian|optometrist|"
@@ -208,7 +224,8 @@ _PARTNER_ONLY = re.compile(
 # "Ancien président", "Fondateur retraité".
 _FORMER = re.compile(
     r"(?i)\b(?:former|formerly|past|retired|late|emerit(?:us|a)|deceased|in memory|memoriam|"
-    r"ex-|one-time|onetime|ancien(?:ne)?s?|retraitee?s?|defunte?|emerite|en memoire)\b|"
+    r"ex-|one-time|onetime|ancien(?:ne)?s?|retraitee?s?|defunte?|emerite|en memoire|"
+    r"ehemalige[rn]?|fruhere[rn]?|verstorbene[rn]?|seniorchef(?:in)?)\b|"
     r"\b(?:1[89]|20)\d{2}\s*[-–—]\s*(?:1[89]|20)\d{2}\b")
 
 
@@ -265,7 +282,8 @@ def owner_rank(title: str, owner: bool = False) -> int:
     """How surely this title is the decision maker (higher first)."""
     low = fold_accents(title or "").lower()
     if is_owner_title(title):
-        if re.search(r"\b(?:co-?owner|owner|proprietor|co-?proprietaire|proprietaire)\b", low):
+        if re.search(r"\b(?:co-?owner|owner|proprietor|co-?proprietaire|proprietaire)\b"
+                     r"|inhaber|\binh\.", low):
             return 100
         if re.search(r"\bdirect(?:eur|rice) generale?\b", low) and not re.search(
                 r"\b(?:presidente?|pdg|p\.-?d\.g|fondat(?:eur|rice)|co-?fondat(?:eur|rice))\b", low):
@@ -462,7 +480,10 @@ _STRONG_ROLE = re.compile(
     r"orthodontist|officer|head of|vp|vice president|superintendent|estimator|administrator|"
     r"co-?proprietaire|proprietaire|presidente?|pdg|co-?fondat(?:eur|rice)|fondat(?:eur|rice)|"
     r"directeur|directrice|gerante?|associee?|vice-presidente?|estimat(?:eur|rice)|contremaitre|"
-    r"superviseure?|comptable|ingenieure?)\b", re.I)
+    r"superviseure?|comptable|ingenieure?|"
+    r"[a-z]*inhaber(?:in)?|geschaftsfuhr(?:er|erin|ung)|(?:mit)?grunder(?:in)?|"
+    r"betriebsleiter(?:in)?|zahnarzt|zahnarztin|arztin|arzt|rechtsanwalt|rechtsanwaltin|"
+    r"steuerberater(?:in)?|meister(?:in)?)\b", re.I)
 
 
 def _person(first, last, title, *, source, evidence, url="", owner=False, full_name=""):
@@ -794,6 +815,85 @@ def people_from_prose(html: str, domain: str, site_name: str = "", url: str = ""
     return found
 
 
+# ── owners named in a German Impressum ───────────────────────────────────
+#
+# German law (§ 5 DDG) makes every business site name who is behind it, so the
+# Impressum is the surest place to find the owner of a small German business:
+# "Inhaber: Max Mustermann", "Geschäftsführer: ...", "Vertreten durch: ...",
+# "Malerbetrieb Müller, Inh. Max Müller", or the label alone with the name on
+# the next line. Matched on the accent-folded line; names read from the original.
+
+_DE_ROLE = (r"(?:praxis|kanzlei|betriebs|firmen|geschafts)?inhaber(?:in)?|inh\."
+            r"|geschaftsfuhrer(?:in)?|geschaftsfuhrung|geschaftsfuhrende[r]? gesellschafter(?:in)?"
+            r"|vertretungsberechtigte[r]? geschaftsfuhrer(?:in)?|(?:mit)?grunder(?:in)?"
+            r"|vertreten durch(?: (?:den|die|seine[n]?|ihre[n]?) [a-z ]{0,40}?(?=\s*:))?")
+_DE_LABEL = re.compile(rf"(?i)^\s*(?P<title>{_DE_ROLE})\s*[:：]?\s*(?P<rest>.*)$")
+_DE_INH = re.compile(r"(?i)\binh(?:aber(?:in)?)?\.?\s*[:]?\s+(?P<rest>[^,;|()]{4,60})")
+_DE_SPLIT = re.compile(r"\s*(?:,|;|\bund\b|&|/|\s[-–—]\s)\s*", re.I)
+
+
+def _de_title(label: str) -> str:
+    low = fold_accents(label or "").lower()
+    if "vertreten" in low:
+        return "Geschäftsführer" if "geschaftsfuhr" in low else "Inhaber"
+    if "gesellschafter" in low:
+        return "Geschäftsführender Gesellschafter"
+    if "geschaftsfuhr" in low:
+        return "Geschäftsführerin" if low.rstrip().endswith("in") else "Geschäftsführer"
+    if "grunder" in low:
+        return "Gründerin" if low.rstrip().endswith("in") else "Gründer"
+    for prefix in ("praxis", "kanzlei", "betriebs", "firmen"):
+        if low.startswith(prefix):
+            return prefix.capitalize() + ("inhaberin" if low.endswith("in") else "inhaber")
+    return "Inhaberin" if low.endswith("in") else "Inhaber"
+
+
+def people_from_impressum(html: str, url: str = "") -> list[dict]:
+    """Owners and managing directors a German site names in its Impressum
+    (or anywhere it writes "Inhaber: ..." / "Inh. ...")."""
+    lines = page_lines(drop_quoted(html))
+    found, seen = [], set()
+
+    def names_in(text: str):
+        text = re.sub(r"\(.*?\)", " ", text or "")
+        for part in _DE_SPLIT.split(text)[:4]:
+            split = split_person_name(part.strip(" .:"))
+            if split:
+                yield split, part.strip(" .:")
+
+    def add(text, title, evidence):
+        for (first, last), raw in names_in(text):
+            key = (first.lower(), last.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(_person(first, last, title, source="card", full_name=raw, owner=True,
+                                 evidence=evidence, url=url))
+
+    for i, line in enumerate(lines):
+        folded = fold_accents(line)
+        if len(folded) > 160:
+            continue
+        m = _DE_LABEL.match(folded)
+        if m:
+            title = _de_title(m.group("title"))
+            rest = line[m.start("rest"):].strip()
+            if rest:
+                add(rest, title, line)
+            elif i + 1 < len(lines):
+                add(lines[i + 1], title, f"{line} {lines[i + 1]}")
+            continue
+        m = _DE_INH.search(folded)
+        if m:
+            add(line[m.start("rest"):m.end("rest")], "Inhaber", line)
+            continue
+        # "Max Mustermann (Inhaber)", "Dr. Anna Schmidt (Praxisinhaberin)"
+        m = re.match(rf"(?i)^(?P<name>[^()]{{4,50}})\(\s*(?P<title>{_DE_ROLE})\s*\)\s*$", folded)
+        if m:
+            add(line[:m.end("name")], _de_title(m.group("title")), line)
+    return found
+
+
 # ── everything on a site ─────────────────────────────────────────────────
 
 def find_people(pages: list[tuple[str, str]], domain: str, site_name: str = "") -> list[dict]:
@@ -817,6 +917,7 @@ def find_people(pages: list[tuple[str, str]], domain: str, site_name: str = "") 
                   evidence_url=url) for p in detect(html, domain=domain, site_name=site_name)],
             people_from_schema(html, url=url),
             people_from_prose(html, domain, site_name, url=url),
+            people_from_impressum(html, url=url),
         ]
         for batch in batches:
             for p in batch:
@@ -869,10 +970,15 @@ _LINK_WEIGHTS = (
         r"lawyers?|physicians?|providers?|owners?|founders?|principals?|partners|who-?we-?are|bios?|"
         # French (Québec), accents folded: équipe, direction, qui sommes-nous
         r"equipe|direction|dirigeants|personnel|proprietaires?|fondat(?:eurs?|rices?)|"
-        r"qui[- ]sommes[- ]nous|rencontrez[- ]\w+"),
+        r"qui[- ]sommes[- ]nous|rencontrez[- ]\w+|"
+        # German: the Impressum names the owner by law (§ 5 DDG), so it ranks
+        # with the team pages. Accents folded: über uns -> uber uns.
+        r"impressum|praxisteam|ansprechpartner|inhaber|"
+        r"geschaeftsfuehrung|geschaftsfuhrung|ae?rzte|zahnae?rzte|anwae?lte"),
     (2, r"about|story|history|company|firm|practice|family|"
-        r"a[- ]propos|apropos|histoire|entreprise|compagnie|famille"),
-    (1, r"contact|nous[- ]joindre|joindre|coordonnees"),
+        r"a[- ]propos|apropos|histoire|entreprise|compagnie|famille|"
+        r"ue?ber[- ]uns|wir[- ]ue?ber[- ]uns|unternehmen|firma|betrieb|praxis|kanzlei|geschichte|historie|portrait|portraet"),
+    (1, r"contact|nous[- ]joindre|joindre|coordonnees|kontakt"),
 )
 # A keyword counts in a whole path segment ("/our-team/", "/attorneys/",
 # "/meet-the-dentists.html") or a short menu label ("Meet the Team") — not
@@ -922,7 +1028,7 @@ def menu_links(html: str, page_url: str, limit: int = 5) -> list[str]:
         label = text if len(text.split()) <= 4 else ""
         score = 0
         for weight, pattern in _LINK_WEIGHTS:
-            whole = (rf"^(?:our-|the-|meet-(?:the-|our-)?|about-|notre-|nos-|l-|la-)?(?:{pattern})"
+            whole = (rf"^(?:our-|the-|meet-(?:the-|our-)?|about-|notre-|nos-|l-|la-|unser-|unsere-|das-|die-)?(?:{pattern})"
                      rf"(?:-(?:us|team|page|bios?|staff|de-nous|nous))?$")
             if any(re.search(whole, seg) for seg in segments) \
                     or (segments and re.match(r"^meet-", segments[-1]) and weight == 3) \

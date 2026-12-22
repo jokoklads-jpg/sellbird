@@ -80,6 +80,10 @@ MAX_SITE_PAGES = 6
 # inbox pages, the check that a second domain is theirs — shares this cap.
 MAX_SITE_FETCHES = 10
 FALLBACK_SITE_PATHS = ("/about", "/about-us", "/team", "/our-team", "/contact", "/contact-us")
+# A German-language site names its owner in the Impressum (required by law),
+# so that comes first. Used instead of the list above, never as well, to stay
+# inside MAX_SITE_FETCHES.
+FALLBACK_SITE_PATHS_DE = ("/impressum", "/ueber-uns", "/team", "/kontakt")
 # Named decision makers taken from one company per visit, likeliest first.
 MAX_CONTACTS_PER_COMPANY = 2
 # With no evidence of a company's email format, guess first@ only when
@@ -95,7 +99,10 @@ LOCAL_BUSINESS_SOURCES = ("discover:osm", "discover:dataforseo_listings")
 # allowlist, not a blocklist: a personal address (jane.doe@) on a contact
 # page is a person Sellbird chose not to target, never "the team".
 INBOX_PAGES = ("/contact", "/contact-us")
+INBOX_PAGES_DE = ("/kontakt", "/impressum")
 INBOX_PREFERRED = ("owner", "office", "info", "contact", "contactus", "hello",
+                   # German: kontakt@, mail@, post@, buero@, praxis@, kanzlei@, anfrage@
+                   "kontakt", "mail", "post", "buero", "praxis", "kanzlei", "anfrage", "anfragen",
                    "team", "service", "sales", "estimates", "quotes",
                    "inquiries", "enquiries", "admin", "support")
 MAX_PROSPECTS_PER_CYCLE = 25
@@ -130,7 +137,19 @@ _SENIOR_KEYWORDS = (
     "pdg", "president", "presidente", "proprietaire", "coproprietaire", "fondateur",
     "fondatrice", "cofondateur", "cofondatrice", "associe", "associee", "vice-president",
     "vice-presidente", "directeur", "directrice",
+    # German, matched with accents folded
+    "inhaber", "inhaberin", "geschaftsfuhrer", "geschaftsfuhrerin", "grunder", "grunderin",
+    "betriebsleiter", "praxisinhaber", "praxisinhaberin",
 )
+
+
+def _looks_german(html: str, domain: str) -> bool:
+    """A German-language site: a German-speaking country's domain, or a page
+    that declares itself German (<html lang="de">)."""
+    host = (domain or "").lower().rstrip(".")
+    if host.endswith((".de", ".at", ".ch")):
+        return True
+    return bool(re.search(r'(?i)<html\b[^>]*\blang\s*=\s*["\']?de\b', (html or "")[:5000]))
 
 
 class Scout:
@@ -1487,9 +1506,11 @@ Respond ONLY with the JSON array."""
         seen = {norm(home_url), norm(base)}
         site["tried"] |= seen
 
+        site["german"] = _looks_german(home_text, domain)
         links = people_mod.menu_links(home_text, home_url, limit=MAX_SITE_PAGES - 1)
         if len(links) < 2:
-            links += [f"{base}{p}" for p in FALLBACK_SITE_PATHS]
+            fallback = FALLBACK_SITE_PATHS_DE if site["german"] else FALLBACK_SITE_PATHS
+            links += [f"{base}{p}" for p in fallback]
         for url in links:
             if len(site["pages"]) >= MAX_SITE_PAGES:
                 break
@@ -1804,8 +1825,8 @@ Respond ONLY with the JSON array."""
             return ""
         domain = self._host(domain)
         pages = list(site["pages"])
-        if not any("contact" in url.lower() for url, _ in pages[1:]):
-            for path in INBOX_PAGES:
+        if not any(w in url.lower() for url, _ in pages[1:] for w in ("contact", "kontakt", "impressum")):
+            for path in (INBOX_PAGES_DE if site.get("german") else INBOX_PAGES):
                 url = f"{site['base']}{path}"
                 if people_mod._norm_url(url) in site["tried"]:
                     continue

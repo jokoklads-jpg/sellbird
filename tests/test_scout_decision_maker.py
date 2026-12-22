@@ -427,3 +427,22 @@ async def test_scout_search_web_uses_tinyfish_backend():
     assert called == [("tinyfish", "Denver roofers", "tf_key")]
     assert len(results) == 1
     assert results[0][0] == "https://summit.example"
+
+
+@pytest.mark.asyncio
+async def test_german_site_owner_is_read_from_the_impressum(no_network):
+    # A German homepage with no menu Sellbird recognises: the Impressum is
+    # tried first and names the owner.
+    pages = {
+        "https://malerbetrieb-beispiel.de": '<html lang="de"><h1>Malerbetrieb Beispiel</h1></html>',
+        "https://malerbetrieb-beispiel.de/impressum": (
+            "<h1>Impressum</h1><p>Angaben gemäß § 5 DDG</p>"
+            "<p>Inhaber: Jürgen Beispiel</p><p>E-Mail: kontakt@malerbetrieb-beispiel.de</p>"),
+    }
+    scout = site_scout(pages, titles=["Inhaber", "Geschäftsführer"])
+    contacts = await scout._contacts_from_company(
+        "c1", "malerbetrieb-beispiel.de", "Malerbetrieb Beispiel", "Malerbetrieb")
+    named = [p for p in contacts if not p.is_company_inbox]
+    assert named and named[0].first_name == "Jürgen" and named[0].title == "Inhaber"
+    assert scout.fetched.index("https://malerbetrieb-beispiel.de/impressum") <= 1 + scout.fetched.index(
+        "https://malerbetrieb-beispiel.de")
