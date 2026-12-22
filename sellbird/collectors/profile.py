@@ -138,6 +138,8 @@ for _cp in range(0xC0, 0x250):
     if len(_d) > 1 and ord(_d[0]) < 128 and all(unicodedata.combining(c) for c in _d[1:]):
         _FOLD_TABLE[_cp] = _d[0]
 del _cp, _d
+# German sharp s: same length, so folded text still lines up with the original.
+_FOLD_TABLE[ord("ß")] = "s"
 
 
 def fold_accents(text: str) -> str:
