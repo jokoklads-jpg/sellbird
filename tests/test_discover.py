@@ -1743,3 +1743,18 @@ async def test_osm_maps_spanish_business_terms():
     assert provider._tags("comercio al mayor") == ["shop=wholesale"]
     assert provider._tags("mayorista") == ["shop=wholesale"]
     assert provider._tags("mayor's office") == []
+
+
+def test_osm_maps_german_trade_and_practice_terms():
+    provider = D.OpenStreetMap()
+    assert provider._tags("Elektriker") == ["craft=electrician"]
+    assert provider._tags("Sanitär Heizung Klima") == ["craft=plumber", "craft=hvac"]
+    assert provider._tags("Garten- und Landschaftsbau") == ["craft=gardener"]
+    assert provider._tags("Malerbetrieb") == ["craft=painter"]
+    assert provider._tags("Schreinerei") == ["craft=joiner", "craft=carpenter", "craft=cabinet_maker"]
+    assert provider._tags("Zahnarztpraxis") == ["amenity=dentist"]
+    assert provider._tags("Augenarztpraxis") == ["amenity=doctors"]
+    assert provider._tags("Hausarztpraxis / Allgemeinmedizin") == ["amenity=doctors"]
+    assert provider._tags("Physiotherapie") == ["healthcare=physiotherapist"]
+    assert provider._tags("Steuerberater") == ["office=tax_advisor"]
+    assert provider._tags("Rechtsanwaltskanzlei") == ["office=lawyer"]
